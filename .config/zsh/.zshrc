@@ -317,6 +317,22 @@ bindkey '\e[3~' delete-char
 bindkey -M viins '\e[3~' delete-char
 bindkey -M vicmd '\e[3~' delete-char
 
+# WezTerm tab bar: send the git branch as user var GIT_BRANCH (drawn by
+# ~/.config/wezterm/plugins/tablineWez.lua). Detached HEAD sends the short
+# sha, outside a repo sends ''. Only sends when the value changed.
+_wezterm_git_branch() {
+  [[ $TERM_PROGRAM == WezTerm ]] || return
+  local b
+  b=$(git symbolic-ref --short -q HEAD 2>/dev/null \
+    || git rev-parse --short HEAD 2>/dev/null)
+  [[ -v _wezterm_git_branch_sent && $b == "$_wezterm_git_branch_sent" ]] \
+    && return
+  typeset -g _wezterm_git_branch_sent=$b
+  printf '\e]1337;SetUserVar=GIT_BRANCH=%s\a' \
+    "$(printf %s "$b" | base64 -w0)"
+}
+autoload -Uz add-zsh-hook
+add-zsh-hook precmd _wezterm_git_branch
 
 eval "$(fzf --zsh)"
 # [ -f ~/.fzf.zsh ] && source ~/.fzf.zsh

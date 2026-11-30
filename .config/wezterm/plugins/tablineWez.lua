@@ -23,6 +23,22 @@ local function remoteMarker(window)
   return ' ' .. remoteIcon .. '  REMOTE · ' .. domain .. ' '
 end
 
+-- git branch -----------------------------------------------------------
+-- branch of the tab's active pane, sent by zsh as user var GIT_BRANCH (precmd
+-- hook in ~/.config/zsh/.zshrc). '' outside a repo, so it takes no space.
+local branchMaxLength = 25 -- includes the trailing '…'
+local branchIcon = wezterm.nerdfonts.dev_git_branch or ''
+local function gitBranch(tab)
+  local branch = (tab.active_pane.user_vars or {}).GIT_BRANCH or ''
+  if branch == '' then
+    return ''
+  end
+  if utf8.len(branch) > branchMaxLength then
+    branch = branch:sub(1, utf8.offset(branch, branchMaxLength) - 1) .. '…'
+  end
+  return branchIcon .. ' ' .. branch .. ' '
+end
+
 M.setup = function(config)
   tabline.setup({
     options = {
@@ -54,11 +70,13 @@ M.setup = function(config)
         'index',
         { 'zoomed', padding = 0 },
         { 'cwd', max_length = 20, padding = { left = 0, right = 1 } },
+        gitBranch,
         { 'process', padding = { left = 0, right = 1 } },
       },
       tab_inactive = {
         'index',
         { 'cwd', max_length = 20, padding = { left = 0, right = 1 } },
+        gitBranch,
         { 'process', padding = { left = 0, right = 1 } },
       },
       tabline_x = {},
