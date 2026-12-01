@@ -1,4 +1,5 @@
 #!/bin/bash
+# portable: copied to servers, keep in bash
 ##https://github.com/lagerspetz/linux-stuff/
 ## saferm.sh
 ## Safely remove files, moving them to GNOME/KDE trash instead of deleting.

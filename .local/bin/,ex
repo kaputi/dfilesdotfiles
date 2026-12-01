@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# portable: copied to servers, keep in bash
 # Extract archives into the current directory without spreading files around:
 # an archive with one top-level entry is extracted as is, anything else goes
 # into a folder named after the archive. Archives are always kept.
