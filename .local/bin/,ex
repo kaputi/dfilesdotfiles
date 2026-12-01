@@ -101,6 +101,26 @@ freename() {
     echo "$cand"
 }
 
+# command that installs the packages providing commands $@, for pacman, apt
+# or dnf; prints nothing on other systems
+install_cmd() {
+    local pm cmd t pkgs=()
+    if command -v pacman >/dev/null; then pm=pacman; cmd="sudo pacman -S"
+    elif command -v apt-get >/dev/null; then pm=apt; cmd="sudo apt install"
+    elif command -v dnf >/dev/null; then pm=dnf; cmd="sudo dnf install"
+    else return; fi
+    for t; do
+        case "$pm:$t" in
+            pacman:7z) t=7zip ;;
+            apt:7z)    t=p7zip-full ;;
+            dnf:7z)    t=p7zip-plugins ;;
+            apt:xz)    t=xz-utils ;;
+        esac
+        pkgs+=("$t")
+    done
+    echo "$cmd ${pkgs[*]}"
+}
+
 all=false; files=()
 for a in "$@"; do
     if [ "$a" = --all ]; then all=true; else files+=("$a"); fi
@@ -136,9 +156,9 @@ for arg in "${files[@]}"; do
     missing=()
     for t in $(tools); do command -v "$t" >/dev/null || missing+=("$t"); done
     if [ ${#missing[@]} -gt 0 ]; then
-        # the 7z command comes in the 7zip package
-        echo "'$arg' skipped: ${missing[*]} not installed, install it first:" \
-             "sudo pacman -S ${missing[*]/#7z/7zip}" >&2
+        hint=$(install_cmd "${missing[@]}")
+        msg="'$arg' skipped: ${missing[*]} not installed"
+        echo "$msg${hint:+, install it first: $hint}" >&2
         status=1; continue
     fi
     pv=false
@@ -146,7 +166,8 @@ for arg in "${files[@]}"; do
         if $have_pv; then
             pv=true
         elif ! $pv_warned; then
-            echo "pv not installed, extracting without progress (sudo pacman -S pv)" >&2
+            hint=$(install_cmd pv)
+            echo "pv not installed, extracting without progress${hint:+ ($hint)}" >&2
             pv_warned=true
         fi
     fi

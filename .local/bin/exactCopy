@@ -1,4 +1,5 @@
 #!/bin/sh
+# portable: copied to servers, keep in bash
 # exactCopy — exact copy: archive mode + hardlinks, ACLs, xattrs.
 # Usage: exactCopy <src> <dst> [extra rsync options...]
 #
