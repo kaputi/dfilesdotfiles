@@ -3,9 +3,10 @@
 # an archive with one top-level entry is extracted as is, anything else goes
 # into a folder named after the archive. Archives are always kept.
 # On a terminal it shows progress: 7z and unrar draw their own, pv the rest.
+# --all with no archives named extracts every archive in the current directory.
 
 if [ $# -eq 0 ]; then
-    echo "Usage: ,ex <archive>..." >&2
+    echo "Usage: ,ex <archive>... | ,ex --all" >&2
     exit 1
 fi
 
@@ -99,8 +100,29 @@ freename() {
     echo "$cand"
 }
 
+all=false; files=()
+for a in "$@"; do
+    if [ "$a" = --all ]; then all=true; else files+=("$a"); fi
+done
+if $all && [ ${#files[@]} -gt 0 ]; then
+    echo "--all ignored: files were given" >&2
+elif $all; then
+    # the list is fixed now, so archives that come out of one aren't extracted
+    for f in *; do
+        [ -f "$f" ] || continue
+        identify "$f"; [ -n "$kind" ] || continue
+        # unrar extracts the whole set from part 1, later volumes would fail
+        [[ $f =~ \.part0*([0-9]+)\.rar$ ]] && [ "${BASH_REMATCH[1]}" != 1 ] &&
+            continue
+        files+=("$f")
+    done
+    if [ ${#files[@]} -eq 0 ]; then
+        echo "no archives in $PWD" >&2; exit 1
+    fi
+fi
+
 status=0
-for arg in "$@"; do
+for arg in "${files[@]}"; do
     # a leading "-" would be read as an option by the extractors
     f="$arg"; [[ $f == -* ]] && f="./$f"
     if [ ! -f "$f" ]; then
