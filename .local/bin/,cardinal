@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Launch Cardinal and wire its stereo out to the default speakers.
+# Cardinal (a JACK app) never connects its own ports, and WirePlumber
+# doesn't auto-link JACK clients, so it starts silent without this.
+
+(
+  # Wait up to 10s for Cardinal's ports to appear.
+  for _ in $(seq 50); do
+    pw-link -o | grep -qx 'Cardinal:audio_out_2' && break
+    sleep 0.2
+  done
+  sink=$(pactl get-default-sink)
+  pw-link Cardinal:audio_out_1 "$sink:playback_FL"
+  pw-link Cardinal:audio_out_2 "$sink:playback_FR"
+) >/dev/null 2>&1 &
+
+exec Cardinal "$@"
