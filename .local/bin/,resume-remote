@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# Continue a phone (Remote Control) thread here in the terminal.
+# Lists the claude-remote bot's threads in every folder it serves
+# (/etc/claude-remote/dirs.list), newest first. The one you pick is
+# copied into your own ~/.claude, then opened with a new ID
+# (--fork-session), so the phone thread and this one never mix.
+#
+#   ,resume-remote
+#
+# Asks for sudo: only the bot can read its transcripts. They are read
+# as the bot (sudo -u), never as root, and its output isn't trusted.
+set -euo pipefail
+
+list=/etc/claude-remote/dirs.list
+bot=/var/lib/claude-remote/.claude/projects
+as_bot=(sudo -u claude-remote)
+
+dirs=() slugs=()   # served folders, from the root-owned list
+while read -r dir _; do
+  [[ -z $dir || $dir == \#* ]] && continue
+  dirs+=("${dir%/}") slugs+=("$(printf %s "${dir%/}" | sed 's/[^A-Za-z0-9]/-/g')")
+done < "$list"
+
+# One line per thread: mtime, folder number, ID, raw title line.
+raw=$("${as_bot[@]}" sh -c 'cd "$1" && shift && i=0 && for s; do
+    for f in "./$s"/*.jsonl; do [ -f "$f" ] || continue
+      t=$(grep -h "\"type\":\"ai-title\"" "$f" | tail -n 1)
+      printf "%s\t%s\t%s\t%s\n" "$(stat -c %Y "$f")" $i "$(basename "$f" .jsonl)" "$t"
+    done; i=$((i+1)); done' _ "$bot" "${slugs[@]}")
+
+rows=()
+while IFS=$'\t' read -r m i id t; do
+  [[ $m =~ ^[0-9]+$ && $i =~ ^[0-9]+$ && $i -lt ${#dirs[@]} &&
+     $id =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]] || continue
+  t=$(jq -r '.aiTitle // empty' <<<"$t" 2>/dev/null) || t=
+  t=${t//[[:cntrl:]]/}
+  printf -v when '%(%m-%d %H:%M)T' "$m"
+  rows+=("$m"$'\t'"$i"$'\t'"$id"$'\t'"$when  ${dirs[i]/#$HOME/\~}  ${t:-(untitled)}")
+done <<<"$raw"
+(( ${#rows[@]} )) || { echo "No remote threads yet." >&2; exit 1; }
+
+pick=$(printf '%s\n' "${rows[@]}" | sort -rn |
+  fzf --delimiter=$'\t' --with-nth=4 --no-sort --prompt='thread> ') || exit 0
+IFS=$'\t' read -r _ i id _ <<<"$pick"
+dir=${dirs[i]} dst=$HOME/.claude/projects/${slugs[i]}/$id.jsonl
+
+# Copy to a temp file first. An earlier copy is replaced only if the
+# bot's version starts with it (the phone thread grew); otherwise it
+# was continued here without a fork, and replacing it would lose that.
+mkdir -p "${dst%/*}"
+tmp=$(mktemp "$dst.XXXXXX")
+trap 'rm -f "$tmp"' EXIT
+"${as_bot[@]}" cat -- "$bot/${slugs[i]}/$id.jsonl" > "$tmp"
+if [[ -e $dst ]] && ! cmp -s -n "$(stat -c %s "$dst")" "$dst" "$tmp"; then
+  echo "Your copy has changes of its own: kept it, not replaced." >&2
+  echo "Open it with: cd ${dir/#$HOME/\~} && claude --resume $id" >&2
+  exit 1
+fi
+mv "$tmp" "$dst"
+cd "$dir"
+exec claude --resume "$id" --fork-session
