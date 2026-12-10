@@ -1,0 +1,5 @@
+#!/bin/sh
+# Open files in $EDITOR. Used by ~/.local/share/applications/editor.desktop
+# ("Edit in $EDITOR"): its Exec line can't hold quotes, because xdg-open
+# splits Exec on spaces and ignores quoting.
+exec "${EDITOR:-nvim}" "$@"
