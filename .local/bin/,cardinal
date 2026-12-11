@@ -1,17 +1,44 @@
 #!/usr/bin/env bash
-# Launch Cardinal and wire its stereo out to the default speakers.
+# Launch Cardinal, wire its stereo out to the default speakers, and link
+# every USB MIDI keyboard to its MIDI input for as long as it runs.
 # Cardinal (a JACK app) never connects its own ports, and WirePlumber
-# doesn't auto-link JACK clients, so it starts silent without this.
+# doesn't auto-link JACK clients, so without this it starts silent and
+# deaf to the keyboard.
+
+ready() {
+  pw-link -o | grep -qx 'Cardinal:audio_out_2' &&
+    pw-link -i | grep -qx 'Cardinal:events-in'
+}
+
+# Reads `pw-link -m -o`: one "+port" line per output port that exists or
+# appears later, "-port" when one goes. Links each keyboard as it shows
+# up, whether it was plugged in before Cardinal started or after, and
+# returns when Cardinal's ports go away.
+link_keys() {
+  local line
+  while IFS= read -r line; do
+    case $line in
+      -Cardinal:audio_out_1) return ;;
+      '+Midi-Bridge:Midi Through'*) ;;
+      +Midi-Bridge:*'(capture)')
+        pw-link "${line#+}" Cardinal:events-in ;;
+    esac
+  done
+}
 
 (
   # Wait up to 10s for Cardinal's ports to appear.
   for _ in $(seq 50); do
-    pw-link -o | grep -qx 'Cardinal:audio_out_2' && break
+    ready && break
     sleep 0.2
   done
+  ready || exit
   sink=$(pactl get-default-sink)
   pw-link Cardinal:audio_out_1 "$sink:playback_FL"
   pw-link Cardinal:audio_out_2 "$sink:playback_FR"
+
+  link_keys < <(pw-link -m -o)
+  kill "$!" # the monitor, which would wait for the next port change
 ) >/dev/null 2>&1 &
 
 exec Cardinal "$@"
