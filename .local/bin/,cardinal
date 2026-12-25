@@ -4,24 +4,52 @@
 # Cardinal (a JACK app) never connects its own ports, and WirePlumber
 # doesn't auto-link JACK clients, so without this it starts silent and
 # deaf to the keyboard.
+#
+# Several copies can run at once. Their ports all have the same names
+# (Cardinal:audio_out_1…), so each launch finds its own by process ID
+# and links them by port number.
+#
+#   ,cardinal [--no-keys] [Cardinal's own arguments]
+#
+#   --no-keys   don't link the keyboards to this copy
 
-ready() {
-  pw-link -o | grep -qx 'Cardinal:audio_out_2' &&
-    pw-link -i | grep -qx 'Cardinal:events-in'
+keys=1
+args=()
+for a in "$@"; do
+  case $a in
+    --no-keys) keys= ;;
+    *) args+=("$a") ;;
+  esac
+done
+
+pid=$$ # stays the same after the exec below, so it's Cardinal's too
+
+# Sets out1, out2 and events to the port numbers of this copy; fails
+# while they don't all exist yet.
+find_ports() {
+  read -r out1 out2 events < <(pw-dump | jq -r --argjson pid "$pid" '
+    def ids(t): map(select(.type == "PipeWire:Interface:" + t));
+    (ids("Client") | map(select(.info.props["application.process.id"] == $pid) | .id)) as $clients
+    | (ids("Node") | map(select(.info.props["client.id"] | IN($clients[])) | .id)) as $nodes
+    | (ids("Port") | map(select(.info.props["node.id"] | IN($nodes[])))
+       | map({(.info.props["port.name"]): .id}) | add // {}) as $p
+    | "\($p.audio_out_1 // "") \($p.audio_out_2 // "") \($p["events-in"] // "")"')
+  [[ $out1 && $out2 && $events ]]
 }
 
-# Reads `pw-link -m -o`: one "+port" line per output port that exists or
-# appears later, "-port" when one goes. Links each keyboard as it shows
-# up, whether it was plugged in before Cardinal started or after, and
-# returns when Cardinal's ports go away.
+# Reads `pw-link -m -o -I`: one "+ id port" line per output port that
+# exists or appears later, "- id port" when one goes. Links each
+# keyboard as it shows up, whether it was plugged in before Cardinal
+# started or after, and returns when this copy closes.
 link_keys() {
-  local line
-  while IFS= read -r line; do
-    case $line in
-      -Cardinal:audio_out_1) return ;;
+  local sign id name
+  while read -r sign id name; do
+    kill -0 "$pid" || return
+    case $sign$name in
+      -*) [[ $id == "$out1" ]] && return ;;
       '+Midi-Bridge:Midi Through'*) ;;
       +Midi-Bridge:*'(capture)')
-        pw-link "${line#+}" Cardinal:events-in ;;
+        pw-link "$id" "$events" ;;
     esac
   done
 }
@@ -29,16 +57,18 @@ link_keys() {
 (
   # Wait up to 10s for Cardinal's ports to appear.
   for _ in $(seq 50); do
-    ready && break
+    find_ports && break
+    kill -0 "$pid" || exit
     sleep 0.2
   done
-  ready || exit
+  [[ $out1 && $out2 && $events ]] || exit
   sink=$(pactl get-default-sink)
-  pw-link Cardinal:audio_out_1 "$sink:playback_FL"
-  pw-link Cardinal:audio_out_2 "$sink:playback_FR"
+  pw-link "$out1" "$sink:playback_FL"
+  pw-link "$out2" "$sink:playback_FR"
 
-  link_keys < <(pw-link -m -o)
+  [[ $keys ]] || exit
+  link_keys < <(exec pw-link -m -o -I)
   kill "$!" # the monitor, which would wait for the next port change
 ) >/dev/null 2>&1 &
 
-exec Cardinal "$@"
+exec Cardinal "${args[@]}"
