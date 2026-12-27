@@ -17,6 +17,8 @@ if pgrep -f "^pw-loopback .*$src" >/dev/null; then
 fi
 
 echo "line-in → speakers (Ctrl+C stops it)"
-exec pw-loopback -c 1 -C "$src" \
+# The fixed name is what the audio panel shows, and what makes the volume
+# set there come back on the next run.
+exec pw-loopback -n linein -c 1 -C "$src" \
     -i '{ audio.position=[FL] stream.dont-remix=true }' \
-    -o '{ audio.position=[MONO] }'
+    -o '{ audio.position=[MONO] node.description="Line-in" }'
