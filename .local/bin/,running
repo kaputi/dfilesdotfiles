@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# See and stop what launch-cmd (Super+D) started that has no window.
+#
+#   ,running         menu: Enter stops the selected one
+#   ,running --bar   JSON for Waybar's custom/running
+
+min_age=5                     # seconds, so apps can open their window first
+ignore=(screenshot ,running)  # commands that never count
+
+units=() cmds=() ages=()
+
+# True if the cgroup has a process that counts. A window rules it out, and
+# wl-copy doesn't count: it only stays to keep the clipboard.
+counts() {
+  local pid comm found=
+  while read -r pid; do
+    [[ $windows == *" $pid "* ]] && return 1
+    read -r comm <"/proc/$pid/comm" || continue
+    [[ $comm == wl-copy ]] || found=1
+  done <"/sys/fs/cgroup$1/cgroup.procs"
+  [[ $found ]]
+} 2>/dev/null
+
+add() {
+  local age=$((now - since)) name=${cmd%% *} i
+  [[ $unit ]] && ((age >= min_age)) || return
+  for i in "${ignore[@]}"; do [[ ${name##*/} == "$i" ]] && return; done
+  counts "$cgroup" || return
+  units+=("$unit") cmds+=("$cmd")
+  if ((age < 3600)); then ages+=("$((age / 60)) min")
+  else ages+=("$((age / 3600)) h $((age % 3600 / 60)) min"); fi
+}
+
+now=$(cut -d. -f1 /proc/uptime)
+windows=" $(hyprctl clients -j | jq -r '.[].pid' | tr '\n' ' ') "
+while read -r line; do
+  val=${line#*=}
+  case $line in
+    Id=*) unit=$val ;;
+    Description=*) cmd=$val ;;
+    ControlGroup=*) cgroup=$val ;;
+    ActiveEnterTimestampMonotonic=*) since=$((val / 1000000)) ;;
+    '') add; unit= ;;
+  esac
+done < <(systemctl --user show 'launched-*.scope' \
+  -p Id,Description,ControlGroup,ActiveEnterTimestampMonotonic; echo)
+
+lines=$(for i in "${!units[@]}"; do printf '%-40s  %s\n' "${cmds[i]}" "${ages[i]}"; done)
+
+if [[ $1 == --bar ]]; then
+  jq -nc --arg n "${#units[@]}" --arg cmd "${cmds[0]}" --arg lines "$lines" '
+    if $n == "0" then {text: "", tooltip: "", class: "stopped"}
+    else {text: ("󰜎 " + (if $n == "1" then $cmd[:20] else $n + " running" end) | @html),
+          tooltip: ($lines | @html), class: "running"} end'
+  exit
+fi
+
+if ((${#units[@]} == 0)); then
+  echo "nothing running" | fuzzel --dmenu --prompt "running: " >/dev/null
+  exit 0
+fi
+i=$(fuzzel --dmenu --index --prompt "stop: " <<<"$lines")
+[[ $i =~ ^[0-9]+$ ]] || exit 0  # Esc, or text that matches nothing
+systemctl --user stop "${units[i]}" || exit 1
+pkill -x -RTMIN+9 waybar
+exit 0

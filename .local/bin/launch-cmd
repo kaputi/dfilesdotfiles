@@ -1,13 +1,26 @@
 #!/usr/bin/env bash
 # Run any PATH command from a fuzzel menu; notify if it fails.
+#
+#   launch-cmd            pick the command in the menu
+#   launch-cmd COMMAND    run this one, without the menu
 
-cache="${XDG_CACHE_HOME:-$HOME/.cache}/fuzzel-launch-cmd"
-cmd=$(compgen -c | sort -u | fuzzel --dmenu --cache "$cache" --prompt "run: ")
+if [ $# -gt 0 ]; then
+  cmd="$*"
+else
+  cache="${XDG_CACHE_HOME:-$HOME/.cache}/fuzzel-launch-cmd"
+  cmd=$(compgen -c | sort -u | fuzzel --dmenu --cache "$cache" --prompt "run: ")
+fi
 [ -n "$cmd" ] || exit 0
+
+# Each command gets its own systemd scope, which ,running lists and stops.
+# This slice ends at logout; a plain one would keep running.
+scope=(systemd-run --user --scope --quiet --collect --expand-environment=no
+  --slice=app-graphical.slice --unit="launched-$EPOCHSECONDS-$$" --description="$cmd"
+  -p TimeoutStopSec=10)
 
 # Only the end of the output is kept, so chatty apps don't fill a log.
 set -o pipefail
-out=$(sh -c "$cmd" 2>&1 </dev/null | tail -n 8 | tail -c 1000)
+out=$("${scope[@]}" sh -c "$cmd" 2>&1 </dev/null | tail -n 8 | tail -c 1000)
 code=$?
 
 case $code in

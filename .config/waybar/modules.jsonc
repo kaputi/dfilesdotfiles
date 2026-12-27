@@ -263,6 +263,15 @@
 
   // claudehub: Claude Code sessions. Hidden when the binary is gone
   // (exec-if) or after `claudehub uninstall`; restarts itself on upgrades.
+  "custom/running": {
+    "format": "{}",
+    "return-type": "json",
+    "exec": ",running --bar",
+    "interval": 5,
+    "signal": 9,
+    "on-click": "launch-cmd ,running"
+  },
+
   "custom/claudehub": {
     "exec": "/home/eduardo/go/bin/claudehub waybar",
     "exec-if": "test -x /home/eduardo/go/bin/claudehub",

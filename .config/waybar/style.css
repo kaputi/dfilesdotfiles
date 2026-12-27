@@ -102,6 +102,17 @@ window#waybar {
     margin: 0;
 }
 
+/* windowless things started from Super+D (,running) */
+#custom-running {
+    padding: 0 10px;
+    color: #88c0d0;
+}
+
+#custom-running.stopped {
+    padding: 0;
+    margin: 0;
+}
+
 #custom-spotify-mini,
 #custom-spotify-hybrid {
     padding: 0 6px;
