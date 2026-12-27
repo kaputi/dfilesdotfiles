@@ -9,7 +9,8 @@
     ".claude/statusline-command.sh",
     ".var/app/com.orcaslicer.OrcaSlicer/config/OrcaSlicer/user/default",
     ".config/systemd",
-    ".config/ags"
+    ".config/ags",
+    ".config/swaync"
   ],
   "diffCommand": "delta --width={{width}}"
 }

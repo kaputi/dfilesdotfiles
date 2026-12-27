@@ -1,0 +1,26 @@
+{
+  "$schema": "/etc/xdg/swaync/configSchema.json",
+  "positionX": "right",
+  "positionY": "top",
+  "timeout": 5,
+  "timeout-low": 3,
+  "timeout-critical": 0,
+  "notification-window-width": 400,
+  "fit-to-screen": true,
+  "control-center-width": 400,
+  "keyboard-shortcuts": true,
+  "hide-on-clear": true,
+  "hide-on-action": true,
+  "notification-window-preferred-output": "DP-2",
+  "control-center-preferred-output": "DP-2",
+  "image-visibility": "always",
+  "notification-icon-size": 48,
+  "notification-visibility": {
+    "bluetooth-pairing": {
+      "state": "enabled",
+      "app-name": "^blueman$",
+      "body": "(Pairing|Authorization) request",
+      "override-urgency": "critical"
+    }
+  }
+}
