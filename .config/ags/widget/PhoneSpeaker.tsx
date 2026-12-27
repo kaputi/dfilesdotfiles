@@ -1,5 +1,5 @@
 import app from "ags/gtk4/app"
-import { Astal, Gtk } from "ags/gtk4"
+import { Astal, Gdk, Gtk } from "ags/gtk4"
 import { Accessor, createComputed, createState, For } from "ags"
 import { execAsync } from "ags/process"
 import { interval } from "ags/time"
@@ -26,12 +26,14 @@ const shownError = createComputed(() => (speaker().available ? error() : ""))
 
 let pending = 0 // changes running or waiting: skip refreshes meanwhile, so the switch doesn't jump back
 let lastChange: Promise<void> = Promise.resolve()
+let changes = 0 // counts changes, to spot a refresh that started before one and would show the old state
 let connectedBefore = new Set<string>()
 
 const connectedMacs = (s: Speaker) => s.phones.filter(p => p.connected).map(p => p.mac)
 
 async function refresh() {
     if (pending > 0) return
+    const startedAt = changes
     let next: Speaker
     try {
         next = JSON.parse(await execAsync([",btspeaker", "json"]))
@@ -40,7 +42,7 @@ async function refresh() {
         setSpeaker({ ...speaker.peek(), available: false })
         return
     }
-    if (pending > 0) return
+    if (changes !== startedAt) return
     setSpeaker(next)
     if (!pairing.peek() || joined.peek() !== "") return
 
@@ -57,6 +59,7 @@ async function refresh() {
 // Changes run in the order they were clicked. "off" can take 2 seconds, so clicks can arrive faster than they finish.
 function change(...args: string[]) {
     pending++
+    changes++
     lastChange = lastChange.then(async () => {
         setError("")
         try {
@@ -80,7 +83,8 @@ function startPairing() {
 
 function stopPairing() {
     setPairing(false)
-    if (speaker.peek().discoverable) change("pair", "stop")
+    // Not based on speaker.discoverable: that can be a second old, and a quick click would leave this PC visible.
+    if (joined.peek() === "" && !expired.peek()) change("pair", "stop")
 }
 
 // Same icons as the Waybar one (waybar-btspeaker). A parrot, because it repeats what the phone plays.
@@ -212,7 +216,10 @@ export default function PhoneSpeaker() {
             $={(self) => {
                 const key = new Gtk.EventControllerKey()
                 key.connect("key-pressed", () => {
+                    // Super, Shift etc. are the start of a shortcut, like taking a screenshot of this panel.
+                    if ((key.get_current_event() as Gdk.KeyEvent | null)?.is_modifier()) return false
                     self.visible = false
+                    return false
                 })
                 self.add_controller(key)
 
