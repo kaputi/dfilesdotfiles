@@ -8,7 +8,8 @@
     ".prettierrc.js",
     ".claude/statusline-command.sh",
     ".var/app/com.orcaslicer.OrcaSlicer/config/OrcaSlicer/user/default",
-    ".config/systemd"
+    ".config/systemd",
+    ".config/ags"
   ],
   "diffCommand": "delta --width={{width}}"
 }
