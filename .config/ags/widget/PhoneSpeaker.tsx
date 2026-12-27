@@ -83,16 +83,21 @@ function stopPairing() {
     if (speaker.peek().discoverable) change("pair", "stop")
 }
 
+// Same icons as the Waybar one (waybar-btspeaker). A parrot, because it repeats what the phone plays.
+const ICONS = { off: "🦜", on: "🦜", connected: "🦜<span color='#a3be8c'>󰎇</span>" }
+// Phone instead of the parrot (also swap it in style.css):
+// const ICONS = { off: "󰥐", on: "󰄜", connected: "󰥒" }
+
 function look(s: Speaker): [string, string] {
     if (!s.available) return ["󰂲", "down"]
-    if (s.phones.some(p => p.connected)) return ["󰦢", "connected"]
-    return s.on ? ["󰓃", "on"] : ["󰓄", "off"]
+    if (s.phones.some(p => p.connected)) return [ICONS.connected, "connected"]
+    return s.on ? [ICONS.on, "on"] : [ICONS.off, "off"]
 }
 
 function Header() {
     return (
         <box spacing={10}>
-            <label cssClasses={speaker.as(s => ["speaker-icon", look(s)[1]])} label={speaker.as(s => look(s)[0])} />
+            <label cssClasses={speaker.as(s => ["speaker-icon", look(s)[1]])} label={speaker.as(s => look(s)[0])} useMarkup={true} />
             <label cssClasses={["speaker-title"]} label="Phone speaker" xalign={0} hexpand={true} />
             <switch
                 valign={Gtk.Align.CENTER}

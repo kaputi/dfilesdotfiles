@@ -251,7 +251,9 @@ levelbar.volume-bar block.empty {
 
 /* same colors as #custom-btspeaker in Waybar's style.css */
 .speaker-icon { font-size: 20px; }
-.speaker-icon.off { color: #777777; }
+.speaker-icon.off { opacity: 0.35; }  /* a color emoji can only be dimmed */
+/* phone instead of the parrot: */
+/* .speaker-icon.off { color: #777777; } */
 .speaker-icon.on { color: #ffffff; }
 .speaker-icon.connected { color: #a3be8c; }
 .speaker-icon.down { color: #bf616a; }
