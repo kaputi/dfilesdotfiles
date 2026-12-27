@@ -9,32 +9,50 @@
 # (Cardinal:audio_out_1…), so each launch finds its own by process ID
 # and links them by port number.
 #
-#   ,cardinal [--no-keys] [Cardinal's own arguments]
+#   ,cardinal [--no-keys] [--linein] [Cardinal's own arguments]
 #
 #   --no-keys   don't link the keyboards to this copy
+#   --linein    play the synth through Cardinal: links the PC's line-in to
+#               Cardinal's first audio input (the synth's cable is mono,
+#               so only the left side)
+
+src=alsa_input.pci-0000_0c_00.6.analog-stereo
 
 keys=1
+linein=
 args=()
 for a in "$@"; do
   case $a in
     --no-keys) keys= ;;
+    --linein) linein=1 ;;
     *) args+=("$a") ;;
   esac
 done
 
+if [[ $linein ]]; then
+  # ,linein plays the same input straight to the speakers, so the dry
+  # sound would be heard twice.
+  if pgrep -f "^pw-loopback .*$src" >/dev/null; then
+    echo "stop ,linein first (Ctrl+C, or pkill pw-loopback): the dry sound would play twice" >&2
+    exit 1
+  fi
+  # A shorter wait between playing and hearing: 256 samples, about 5 ms.
+  export PIPEWIRE_LATENCY=256/48000
+fi
+
 pid=$$ # stays the same after the exec below, so it's Cardinal's too
 
-# Sets out1, out2 and events to the port numbers of this copy; fails
+# Sets out1, out2, in1 and events to the port numbers of this copy; fails
 # while they don't all exist yet.
 find_ports() {
-  read -r out1 out2 events < <(pw-dump | jq -r --argjson pid "$pid" '
+  read -r out1 out2 in1 events < <(pw-dump | jq -r --argjson pid "$pid" '
     def ids(t): map(select(.type == "PipeWire:Interface:" + t));
     (ids("Client") | map(select(.info.props["application.process.id"] == $pid) | .id)) as $clients
     | (ids("Node") | map(select(.info.props["client.id"] | IN($clients[])) | .id)) as $nodes
     | (ids("Port") | map(select(.info.props["node.id"] | IN($nodes[])))
        | map({(.info.props["port.name"]): .id}) | add // {}) as $p
-    | "\($p.audio_out_1 // "") \($p.audio_out_2 // "") \($p["events-in"] // "")"')
-  [[ $out1 && $out2 && $events ]]
+    | "\($p.audio_out_1 // "") \($p.audio_out_2 // "") \($p.audio_in_1 // "") \($p["events-in"] // "")"')
+  [[ $out1 && $out2 && $in1 && $events ]]
 }
 
 # Reads `pw-link -m -o -I`: one "+ id port" line per output port that
@@ -54,6 +72,9 @@ link_keys() {
   done
 }
 
+# For errors while Cardinal keeps running: nothing else would show them.
+warn() { notify-send -u critical ",cardinal" "$1"; }
+
 (
   # Wait up to 10s for Cardinal's ports to appear.
   for _ in $(seq 50); do
@@ -61,10 +82,17 @@ link_keys() {
     kill -0 "$pid" || exit
     sleep 0.2
   done
-  [[ $out1 && $out2 && $events ]] || exit
+  if ! [[ $out1 && $out2 && $in1 && $events ]]; then
+    warn "Cardinal's ports didn't appear: no sound, no keyboards"
+    exit
+  fi
   sink=$(pactl get-default-sink)
-  pw-link "$out1" "$sink:playback_FL"
-  pw-link "$out2" "$sink:playback_FR"
+  pw-link "$out1" "$sink:playback_FL" && pw-link "$out2" "$sink:playback_FR" ||
+    warn "Couldn't connect Cardinal to the speakers ($sink)"
+  if [[ $linein ]]; then
+    pw-link "$src:capture_FL" "$in1" ||
+      warn "Couldn't connect the line-in to Cardinal"
+  fi
 
   [[ $keys ]] || exit
   link_keys < <(exec pw-link -m -o -I)
