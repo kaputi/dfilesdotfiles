@@ -224,6 +224,17 @@
     "on-click": "~/.config/hypr/scripts/orient.sh cycle"
   },
 
+  // ,btspeaker: phones using this PC as a Bluetooth speaker. Refreshed by signal 10, sent by ,btspeaker.
+  // The click opens the AGS panel; it is set per bar in config.jsonc, because each opens it on its own monitor.
+  "custom/btspeaker": {
+    "format": "{}",
+    "return-type": "json",
+    "exec": "waybar-btspeaker",
+    "interval": "once",
+    "signal": 10,
+    "exec-on-event": false
+  },
+
   "custom/keyboard": {
     "format": "🦆",
     "interval": "once",

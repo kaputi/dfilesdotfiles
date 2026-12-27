@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Waybar icon for ,btspeaker. Colors are set per class in style.css.
+,btspeaker json | jq -c '
+    (.phones | map("\(.name | @html): \(if .connected then "connected" else "not connected" end)")) as $list
+    | if .available | not then {text: "󰂲", class: "down", tooltip: "Bluetooth is turned off or not answering"}
+      elif any(.phones[]; .connected) then {text: "󰦢", class: "connected", tooltip: (["Phone speaker: on"] + $list | join("\n"))}
+      elif .on then {text: "󰓃", class: "on", tooltip: (["Phone speaker: on"] + $list | join("\n"))}
+      else {text: "󰓄", class: "off", tooltip: "Phone speaker: off"} end
+    | .tooltip += "\nClick to open"'

@@ -4,7 +4,9 @@
 # The mode lives in $XDG_RUNTIME_DIR, so every reboot starts off.
 #
 #   ,btspeaker on|off|status
-#   ,btspeaker guard    run by btspeaker-guard.service: blocks phones at boot and new pairings while off
+#   ,btspeaker pair [stop]   turn on and let new phones find this PC for 3 minutes
+#   ,btspeaker json          state for the Waybar icon and the AGS panel
+#   ,btspeaker guard         run by btspeaker-guard.service: blocks phones at boot and new pairings while off
 
 state="${XDG_RUNTIME_DIR:-/run/user/$UID}/btspeaker-on"
 
@@ -12,7 +14,17 @@ state="${XDG_RUNTIME_DIR:-/run/user/$UID}/btspeaker-on"
 # --foreground: so Ctrl+C reaches it.
 bt() { timeout --foreground 5 bluetoothctl "$@"; }
 
-# Run an action (block, unblock, list) on every paired device that reports itself as a phone.
+# Signal 10 belongs to custom/btspeaker in the Waybar config.
+refresh_bar() { pkill -RTMIN+10 -x waybar; }
+
+# Run a change on its own: "off" needs about 2 seconds to disconnect a phone, and turning on again
+# in the middle of that would leave the phone blocked. Changes that arrive meanwhile wait their turn.
+one_at_a_time() { ( flock 9; "$@" ) 9>"$state.lock"; }
+
+# Print one property from the output of bluetoothctl info or show.
+field() { sed -n "s/^\s*$1: //p" <<<"$2"; }
+
+# Run an action (block, unblock, trust, list, json) on every paired device that reports itself as a phone.
 # Returns 1 if it failed for any of them.
 each_phone() {
     local action=$1 devices mac info name rc=0
@@ -20,34 +32,74 @@ each_phone() {
     for mac in $(awk '$1 == "Device" { print $2 }' <<<"$devices"); do
         info=$(bt info "$mac")
         [[ $info == *"Icon: phone"* ]] || continue
-        name=$(sed -n 's/^\s*Name: //p' <<<"$info")
+        name=$(field Name "$info")
         case $action in
             block)
                 [[ $info == *"Blocked: yes"* ]] && continue
                 [[ $info == *"Connected: yes"* ]] && bt disconnect "$mac" >/dev/null
-                if bt block "$mac" >/dev/null; then
-                    echo "blocked $name ($mac)"
-                else
-                    echo "failed to block $name ($mac)" >&2
-                    rc=1
-                fi
+                change block "blocked" || rc=1
                 ;;
             unblock)
                 [[ $info == *"Blocked: no"* ]] && continue
-                if bt unblock "$mac" >/dev/null; then
-                    echo "unblocked $name ($mac)"
-                else
-                    echo "failed to unblock $name ($mac)" >&2
-                    rc=1
-                fi
+                change unblock "unblocked" || rc=1
+                ;;
+            trust)
+                [[ $info == *"Trusted: yes"* ]] && continue
+                change trust "trusted" || rc=1
                 ;;
             list)
-                echo "  $name ($mac) blocked: $(sed -n 's/^\s*Blocked: //p' <<<"$info")"
+                echo "  $name ($mac) blocked: $(field Blocked "$info")"
+                ;;
+            json)
+                jq -n --arg mac "$mac" --arg name "$name" --arg connected "$(field Connected "$info")" \
+                    '{$mac, $name, connected: ($connected == "yes")}'
                 ;;
         esac
     done
     return $rc
 }
+
+# Used by each_phone: change <command> <past tense>, on its current $mac and $name.
+change() {
+    if bt "$1" "$mac" >/dev/null; then
+        echo "$2 $name ($mac)"
+    else
+        echo "failed to $1 $name ($mac)" >&2
+        return 1
+    fi
+}
+
+turn_on() {
+    touch "$state" # before unblocking, so the guard doesn't re-block
+    each_phone unblock
+    local rc=$?
+    refresh_bar
+    return $rc
+}
+
+turn_off() {
+    rm -f "$state"
+    each_phone block
+    local rc=$?
+    [[ $rc == 0 ]] && bt discoverable off >/dev/null
+    refresh_bar
+    return $rc
+}
+
+print_json() {
+    local on=false available=false phones="" adapter=""
+    [[ -e $state ]] && on=true
+    if phones=$(each_phone json 2>/dev/null); then
+        adapter=$(bt show)
+        [[ $adapter == *"Powered: yes"* ]] && available=true
+    fi
+    jq -s --argjson on $on --argjson available $available --arg pc "$(field Alias "$adapter")" \
+        --arg discoverable "$(field Discoverable "$adapter")" \
+        '{$on, $available, $pc, discoverable: ($discoverable == "yes"), phones: .}' <<<"$phones"
+}
+
+# Trusting a phone you paired while on skips Blueman's "Authorization request" questions.
+apply_mode() { if [[ -e $state ]]; then each_phone trust; else each_phone block; fi; }
 
 guard() {
     # "is owned by" fires when bluetoothd appears, which covers boot and bluetoothd restarts.
@@ -55,33 +107,47 @@ guard() {
     gdbus monitor --system --dest org.bluez | while IFS= read -r line; do
         case $line in
             *"is owned by"* | *"'Paired': <true>"* | *"'Connected': <true>"*)
-                [[ -e $state ]] || each_phone block
+                one_at_a_time apply_mode
                 ;;
+            *"does not have an owner"* | *"'Connected': <false>"* | *"'Powered': "*) ;;
+            *) continue ;;
         esac
+        refresh_bar
     done
 }
 
 case ${1:-status} in
     on)
-        touch "$state" # before unblocking, so the guard doesn't re-block
-        each_phone unblock || exit 1
+        one_at_a_time turn_on || exit 1
         echo "btspeaker on: phones can connect"
         ;;
     off)
-        rm -f "$state"
-        each_phone block || exit 1
+        one_at_a_time turn_off || exit 1
         echo "btspeaker off: phones blocked"
+        ;;
+    pair)
+        if [[ $2 == stop ]]; then
+            bt discoverable off >/dev/null || { echo "couldn't make this PC invisible" >&2; exit 1; }
+            exit
+        fi
+        one_at_a_time turn_on || exit 1
+        bt discoverable-timeout 180 >/dev/null && bt discoverable on >/dev/null ||
+            { echo "couldn't make this PC visible" >&2; exit 1; }
+        echo "btspeaker on: new phones can find this PC for 3 minutes"
         ;;
     status)
         [[ -e $state ]] && echo "btspeaker: on" || echo "btspeaker: off"
         phones=$(each_phone list) || exit 1
         echo "${phones:-  no paired phones}"
         ;;
+    json)
+        print_json
+        ;;
     guard)
         guard
         ;;
     *)
-        echo "usage: ,btspeaker on|off|status" >&2
+        echo "usage: ,btspeaker on|off|status|pair [stop]|json" >&2
         exit 2
         ;;
 esac
