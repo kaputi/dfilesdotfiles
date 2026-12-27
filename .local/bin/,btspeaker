@@ -8,30 +8,45 @@
 
 state="${XDG_RUNTIME_DIR:-/run/user/$UID}/btspeaker-on"
 
+# bluetoothctl waits forever when Bluetooth is down, so give up after 5 seconds.
+# --foreground: so Ctrl+C reaches it.
+bt() { timeout --foreground 5 bluetoothctl "$@"; }
+
 # Run an action (block, unblock, list) on every paired device that reports itself as a phone.
+# Returns 1 if it failed for any of them.
 each_phone() {
-    local action=$1 mac info name
-    for mac in $(bluetoothctl devices Paired | awk '$1 == "Device" { print $2 }'); do
-        info=$(bluetoothctl info "$mac")
+    local action=$1 devices mac info name rc=0
+    devices=$(bt devices Paired) || { echo "Bluetooth isn't answering" >&2; return 1; }
+    for mac in $(awk '$1 == "Device" { print $2 }' <<<"$devices"); do
+        info=$(bt info "$mac")
         [[ $info == *"Icon: phone"* ]] || continue
         name=$(sed -n 's/^\s*Name: //p' <<<"$info")
         case $action in
             block)
                 [[ $info == *"Blocked: yes"* ]] && continue
-                [[ $info == *"Connected: yes"* ]] && bluetoothctl disconnect "$mac" >/dev/null
-                bluetoothctl block "$mac" >/dev/null
-                echo "blocked $name ($mac)"
+                [[ $info == *"Connected: yes"* ]] && bt disconnect "$mac" >/dev/null
+                if bt block "$mac" >/dev/null; then
+                    echo "blocked $name ($mac)"
+                else
+                    echo "failed to block $name ($mac)" >&2
+                    rc=1
+                fi
                 ;;
             unblock)
                 [[ $info == *"Blocked: no"* ]] && continue
-                bluetoothctl unblock "$mac" >/dev/null
-                echo "unblocked $name ($mac)"
+                if bt unblock "$mac" >/dev/null; then
+                    echo "unblocked $name ($mac)"
+                else
+                    echo "failed to unblock $name ($mac)" >&2
+                    rc=1
+                fi
                 ;;
             list)
                 echo "  $name ($mac) blocked: $(sed -n 's/^\s*Blocked: //p' <<<"$info")"
                 ;;
         esac
     done
+    return $rc
 }
 
 guard() {
@@ -49,17 +64,17 @@ guard() {
 case ${1:-status} in
     on)
         touch "$state" # before unblocking, so the guard doesn't re-block
-        each_phone unblock
+        each_phone unblock || exit 1
         echo "btspeaker on: phones can connect"
         ;;
     off)
         rm -f "$state"
-        each_phone block
+        each_phone block || exit 1
         echo "btspeaker off: phones blocked"
         ;;
     status)
         [[ -e $state ]] && echo "btspeaker: on" || echo "btspeaker: off"
-        phones=$(each_phone list)
+        phones=$(each_phone list) || exit 1
         echo "${phones:-  no paired phones}"
         ;;
     guard)
