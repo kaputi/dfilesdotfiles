@@ -19,6 +19,9 @@ fi
 echo "line-in → speakers (Ctrl+C stops it)"
 # The fixed name is what the audio panel shows, and what makes the volume
 # set there come back on the next run.
+# The two dont- settings: without its input, PipeWire would play the default
+# one instead, which is the camera's microphone.
 exec pw-loopback -n linein -c 1 -C "$src" \
-    -i '{ audio.position=[FL] stream.dont-remix=true }' \
+    -i '{ audio.position=[FL] stream.dont-remix=true
+         node.dont-fallback=true node.dont-reconnect=true }' \
     -o '{ audio.position=[MONO] node.description="Line-in" }'
